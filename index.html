@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Morpion vs Granos</title>
+  <style>
+    body {
+      margin: 0;
+      font-family: Arial, sans-serif;
+
+      position: relative;
+      background-color: #020617;
+    }
+
+    .game-wrapper {
+      position: absolute;
+
+  left: 50%;
+  transform: translate(-50%, 80%);
+      width: 300px;
+      height: 300px;
+      background: #111827;
+      color: #f5f5f5;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 10px;
+
+      overflow: hidden;
+    }
+
+    h1 {
+      margin: 10px 0 4px 0;
+      font-size: 18px;
+      letter-spacing: 0.04em;
+    }
+
+    .status {
+      font-size: 12px;
+      margin-bottom: 0px;
+      display: flex;
+      align-items: center;
+      gap: 0px;
+      color: #e5e7eb;
+    }
+
+
+    #statusText.thinking {
+      background: linear-gradient(90deg, #e5e7eb, #9ca3af, #6b7280, #e5e7eb);
+      background-size: 200% 100%;
+      -webkit-background-clip: text;
+      color: transparent;
+      animation: textFlow 3s linear infinite;
+    }
+
+    @keyframes textFlow {
+      0%   { background-position: 0% 50%; }
+      100% { background-position: 200% 50%; }
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #9ca3af;
+      animation: pulse 1s infinite;
+      display: none;
+    }
+
+    @keyframes pulse {
+      0%   { transform: scale(1);   opacity: 1; }
+      50%  { transform: scale(1.8); opacity: 0.4; }
+      100% { transform: scale(1);   opacity: 1; }
+    }
+
+    .grid-container {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+    }
+
+    .grid {
+      width: 200px;
+      height: 200px;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      grid-template-rows: repeat(3, 1fr);
+      gap: 4px;
+    }
+
+    .cell {
+      background: #020617;
+      border-radius: 6px;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      font-size: 34px;
+      font-weight: bold;
+      color: white;
+      cursor: pointer;
+      transition: background 0.15s ease, transform 0.1s ease, opacity 0.1s ease;
+    }
+
+
+    .cell:hover {
+      transform: translateY(-1px);
+    }
+
+
+    .cell.previewX {
+      color: white !important;
+    }
+
+
+    .cell.filledX { 
+      border: #22c55e solid 1px;
+      color: white;
+      cursor: default;
+    }
+
+    .cell.filledO {
+    border: #ef4444 solid 1px;
+      
+      color: white;
+      cursor: default;
+    }
+
+    .cell.filledX:hover,
+    .cell.filledO:hover {
+      transform: none;
+    }
+
+    .score {
+      font-size: 12px;
+      opacity: 0.9;
+    }
+
+    .end-screen {
+      position: absolute;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.7);
+      backdrop-filter: blur(4px);
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      font-size: 18px;
+      font-weight: bold;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.3s ease;
+    }
+
+    .end-screen.active {
+      opacity: 1;
+      pointer-events: auto;
+    }
+  </style>
+</head>
+<body>
+  <div class="game-wrapper">
+    <h1>Jeu du morpion</h1>
+    <div class="status">
+      <span id="statusDot" class="dot"></span>
+      <span id="statusText">À vous de jouer</span>
+    </div>
+
+    <div class="grid-container">
+      <div class="grid" id="grid"></div>
+    </div>
+
+    <div class="score" id="score">Vous 0 - 0 Granos</div>
+    <div class="end-screen" id="endScreen"></div>
+  </div>
+
+  <script>
+    const grid       = document.getElementById("grid");
+    const statusText = document.getElementById("statusText");
+    const statusDot  = document.getElementById("statusDot");
+    const scoreEl    = document.getElementById("score");
+    const endScreen  = document.getElementById("endScreen");
+
+    let board;
+    let playerTurn = true; // X commence
+    let scores = { player: 0, granos: 0 };
+    let nextStarter = "player";     
+    let consecutiveDraws = 0;        
+
+    function initBoard() {
+      board = Array(9).fill("");
+      grid.innerHTML = "";
+
+      for (let i = 0; i < 9; i++) {
+        const cell = document.createElement("div");
+        cell.className = "cell";
+        cell.dataset.i = i;
+
+
+        cell.onclick = () => playerMove(i);
+
+
+        cell.addEventListener("mouseenter", () => {
+          if (playerTurn && board[i] === "") {
+            cell.classList.add("previewX");
+            cell.textContent = "X";
+          }
+        });
+
+        cell.addEventListener("mouseleave", () => {
+          if (board[i] === "") {
+            cell.classList.remove("previewX");
+            cell.textContent = "";
+          }
+        });
+
+        grid.appendChild(cell);
+      }
+
+      endScreen.classList.remove("active");
+      playerTurn = (nextStarter === "player");
+      updateStatus();
+
+
+      if (!playerTurn) {
+        setTimeout(granosMove, 500);
+      }
+    }
+
+    function updateStatus() {
+      if (playerTurn) {
+        statusText.textContent = "À vous de jouer";
+        statusText.classList.remove("thinking");
+        statusDot.style.display = "none";
+      } else {
+        statusText.textContent = "Granos réfléchit...";
+        statusText.classList.add("thinking");
+        statusDot.style.display = "inline-block";
+      }
+    }
+
+    function playerMove(i) {
+      if (!playerTurn || board[i] !== "") return;
+
+      makeMove(i, "X");
+      if (checkEnd()) return;
+
+      playerTurn = false;
+      updateStatus();
+      setTimeout(granosMove, 3000);
+    }
+
+    function granosMove() {
+      updateStatus();
+      const move = chooseGranosMove();
+      makeMove(move, "O");
+      if (checkEnd()) return;
+      playerTurn = true;
+      updateStatus();
+    }
+
+    function makeMove(i, mark) {
+      board[i] = mark;
+      const cell = grid.children[i];
+
+
+      cell.classList.remove("previewX");
+
+      if (mark === "X") {
+        cell.classList.add("filledX");
+      } else {
+        cell.classList.add("filledO");
+      }
+
+      cell.textContent = mark;
+    }
+
+
+    function getLetWinChance() {
+      if (consecutiveDraws <= 0) return 0;    
+      if (consecutiveDraws === 1) return 0.1; 
+      if (consecutiveDraws === 2) return 0.3; 
+      if (consecutiveDraws === 3) return 0.7; 
+      return 0.9;                             
+    }
+
+
+    function chooseGranosMove() {
+      const emptyIndices = board
+        .map((v, i) => (v === "" ? i : null))
+        .filter((v) => v !== null);
+
+      const nbPlayed = board.filter((v) => v !== "").length;
+
+
+      if (nbPlayed === 0) {
+        const preferred = [4, 0, 2, 6, 8];
+        const candidates = preferred.filter((i) => board[i] === "");
+        const pool = candidates.length ? candidates : emptyIndices;
+        return pool[Math.floor(Math.random() * pool.length)];
+      }
+
+
+      const blockMoves = [];
+      for (const i of emptyIndices) {
+        board[i] = "X";
+        if (winner(board) === "X") blockMoves.push(i);
+        board[i] = "";
+      }
+
+      const letWinChance = getLetWinChance();
+
+
+      function bestByMinimax() {
+        const moves = [];
+        for (let i = 0; i < 9; i++) {
+          if (board[i] === "") {
+            board[i] = "O";
+            const score = minimax(board, false);
+            board[i] = "";
+            moves.push({ index: i, score });
+          }
+        }
+        const bestScore = Math.max(...moves.map((m) => m.score));
+        const bestMoves = moves.filter((m) => m.score === bestScore);
+        return bestMoves[Math.floor(Math.random() * bestMoves.length)].index;
+      }
+
+
+      if (blockMoves.length > 0) {
+        const bestIndex = bestByMinimax();
+
+
+        if (Math.random() < letWinChance && consecutiveDraws > 0) {
+          const nonBlocking = emptyIndices.filter((i) => !blockMoves.includes(i));
+          if (nonBlocking.length > 0) {
+            return nonBlocking[Math.floor(Math.random() * nonBlocking.length)];
+          }
+        }
+
+
+        return bestIndex;
+      }
+
+
+      return bestByMinimax();
+    }
+
+    function minimax(b, isMax) {
+      const r = winner(b);
+      if (r === "O") return 1;
+      if (r === "X") return -1;
+      if (!b.includes("")) return 0;
+
+      if (isMax) {
+        let best = -999;
+        for (let i = 0; i < 9; i++) {
+          if (b[i] === "") {
+            b[i] = "O";
+            best = Math.max(best, minimax(b, false));
+            b[i] = "";
+          }
+        }
+        return best;
+      } else {
+        let best = 999;
+        for (let i = 0; i < 9; i++) {
+          if (b[i] === "") {
+            b[i] = "X";
+            best = Math.min(best, minimax(b, true));
+            b[i] = "";
+          }
+        }
+        return best;
+      }
+    }
+
+    function winner(b) {
+      const lines = [
+        [0, 1, 2],
+        [3, 4, 5],
+        [6, 7, 8],
+        [0, 3, 6],
+        [1, 4, 7],
+        [2, 5, 8],
+        [0, 4, 8],
+        [2, 4, 6],
+      ];
+      for (const [a, c, d] of lines) {
+        if (b[a] && b[a] === b[c] && b[a] === b[d]) return b[a];
+      }
+      return null;
+    }
+
+    function checkEnd() {
+      const w = winner(board);
+
+      if (w || !board.includes("")) {
+        let message;
+
+        if (w === "X") {
+          message = "Vous avez gagné !";
+          scores.player++;
+          nextStarter = "granos";   
+          consecutiveDraws = 0;     
+        } else if (w === "O") {
+          message = "Granos gagne !";
+          scores.granos++;
+          nextStarter = "player";
+          consecutiveDraws = 0;
+        } else {
+          message = "Égalité !";
+          consecutiveDraws++;      
+          nextStarter = Math.random() < 0.5 ? "player" : "granos";
+        }
+
+        scoreEl.textContent = `Vous ${scores.player} - ${scores.granos} Granos`;
+        endScreen.textContent = message;
+        endScreen.classList.add("active");
+
+        setTimeout(initBoard, 2500);
+        return true;
+      }
+
+      return false;
+    }
+
+    initBoard();
+  </script>
+</body>
+</html>
